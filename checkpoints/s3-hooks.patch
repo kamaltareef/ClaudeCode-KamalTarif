@@ -1,0 +1,116 @@
+diff --git a/.claude/hooks/protect_files.py b/.claude/hooks/protect_files.py
+index 4e0302a..75854f8 100644
+--- a/.claude/hooks/protect_files.py
++++ b/.claude/hooks/protect_files.py
+@@ -9,7 +9,7 @@ import sys
+ from pathlib import PurePosixPath
+ 
+ # Add your own: e.g. "docs/arena/core-rules.md" (the arena's fixed rules).
+-PROTECTED_FILES = {".env"}
++PROTECTED_FILES = {".env", "docs/arena/core-rules.md"}
+ PROTECTED_DIRS_JSON = {"data"}  # data/*.json is runtime data (ADR 0001)
+ 
+ 
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..e16410b
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,43 @@
++{
++  "permissions": {
++    "allow": [
++      "Bash(python -m pytest *)",
++      "Bash(ruff check *)",
++      "Bash(git diff *)",
++      "Bash(git status *)"
++    ],
++    "ask": [
++      "Bash(git commit *)",
++      "Bash(pip install *)"
++    ],
++    "deny": [
++      "Bash(git push *)"
++    ]
++  },
++  "hooks": {
++    "PreToolUse": [
++      {
++        "matcher": "Edit|Write",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/py.sh\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect_files.py\"",
++            "onFailure": "block"
++          }
++        ]
++      }
++    ],
++    "PostToolUse": [
++      {
++        "matcher": "Edit|Write",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/py.sh\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_tests.py\"",
++            "timeout": 120
++          }
++        ]
++      }
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..00eb17b
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,15 @@
++# roombook — instructions for the agent
++
++## Project
++Study-room booking for the Kinneret College library. Python 3.11, standard library only, pytest.
++Source of truth for rules R1–R5: @docs/specs/0000-booking-rules.md
++
++## Commands
++- Tests: `python -m pytest -q`
++- Lint: `ruff check .`
++- CLI: `python -m roombook.cli free --room R101 --day 2026-12-06 --minutes 60`
++
++## Working rules for the agent
++- Allowed without asking: read files, run tests and lint, edit src/ and tests/.
++- Needs approval: installing a package, changing pyproject.toml, deleting a file, git commit.
++- Never: touch .env or keys, push to main, change an existing test to make it pass, edit data/*.json.
+diff --git a/src/roombook/rules.py b/src/roombook/rules.py
+index 108b544..d432c45 100644
+--- a/src/roombook/rules.py
++++ b/src/roombook/rules.py
+@@ -31,7 +31,7 @@ def opening_hours(day: date) -> tuple[time, time] | None:
+ 
+ def overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
+     """True when two time ranges share at least one minute (R3)."""
+-    return a_start <= b_end and b_start <= a_end
++    return a_start < b_end and b_start < a_end
+ 
+ 
+ def _on_slot(moment: datetime) -> bool:
+diff --git a/tests/test_rules.py b/tests/test_rules.py
+index d1298b3..2601d29 100644
+--- a/tests/test_rules.py
++++ b/tests/test_rules.py
+@@ -23,6 +23,14 @@ def test_overlaps_containment():
+     assert overlaps(at(SUNDAY, "09:00"), at(SUNDAY, "12:00"), at(SUNDAY, "10:00"), at(SUNDAY, "10:30"))
+ 
+ 
++def test_back_to_back_is_not_overlap():
++    # R3: a booking that starts exactly when the previous one ends is allowed
++    assert not overlaps(
++        at(SUNDAY, "10:00"), at(SUNDAY, "11:00"),
++        at(SUNDAY, "11:00"), at(SUNDAY, "12:00"),
++    )
++
++
+ def test_valid_booking_has_no_errors(rooms):
+     assert validate_booking(booking(), rooms[0], []) == []
+ 

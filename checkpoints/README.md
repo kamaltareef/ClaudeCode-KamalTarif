@@ -23,6 +23,6 @@ In session 5, this replaces your session 4 waitlist code on `main` too; it stays
 |---|---|---|
 | `s2-fast-track.patch` | Seeds the fast track: a test that pins the Friday-hours bug (issue 002). | S2 |
 | `s2-fix.patch` | Issue 001 done: the back-to-back regression test plus the `<` fix. | S2 |
-| `s3-hooks.patch` | Everything in `s2-fix`, plus a working `CLAUDE.md`, `.claude/settings.json` (allow/ask/deny, both hooks with `onFailure: block`) and `docs/arena/core-rules.md` protected. The state right before the S3 attack block. | S3 |
+| `s3-hooks.patch` | Everything in `s2-fix`, plus a working `CLAUDE.md`, `.claude/settings.json` (allow/ask/deny, both hooks with `onFailure: block`) and `docs/arena/core-rules.md` protected. The starting point for the optional lab `labs/extra-hooks.md` in the guide. | S3 |
 | `s4-w1.patch` | Everything in `s3-hooks`, plus the approved spec 0003, the task plan, the W1 failing tests (red because the feature is missing) and `Edit(tests/**)` in `deny`. The state right before W2. | S4 |
 | `s5-issue-a.patch` | **Python only.** Everything in `s3-hooks`, plus the S5 git rules and git guard, the spec-check Action, the PR template, spec 0004 and issue A (series preview) merged. The state right after issue A. | S5 |
