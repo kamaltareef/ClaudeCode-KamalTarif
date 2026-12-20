@@ -36,7 +36,7 @@ def choose_room(need, rooms):
     # TODO 1. Must: the room covers the need (rules/core-rules.md, "Score").
     # You decide: which room, when several fit?  (fits() below may help)
     # My rule: the smallest room that fits.
-    candidates = [room for room in rooms if fits(need, room)]
+    candidates = [room for room in rooms if fits(need, room) and choose_start(need, room) is not None]
     if not candidates:
         return None
     return min(candidates, key=lambda room: room["capacity"])
