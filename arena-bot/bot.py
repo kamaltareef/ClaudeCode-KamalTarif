@@ -69,7 +69,7 @@ def fits(need, room):
 
 def is_free(room, start, minutes):
     """Is the room free from `start`, for `minutes`?"""
-    for passed in range(0, minutes - 30, 30):
+    for passed in range(0, minutes, 30):
         if add_minutes(start, passed) not in room["free_30min_starts"]:
             return False
     return True
