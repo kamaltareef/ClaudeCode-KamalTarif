@@ -46,6 +46,10 @@ def choose_start(need, room):
     """Return a start time such as "10:00", or None."""
     # TODO 2. Must: the room is free from the start to the end of the booking.
     # You decide: which hour? Where will the other players be?  (is_free() below may help)
+    # My rule: the earliest start where the room is free for the whole booking.
+    for start in sorted(room["free_30min_starts"]):
+        if is_free(room, start, need["minutes"]):
+            return start
     return None
 
 
