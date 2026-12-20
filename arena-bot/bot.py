@@ -57,7 +57,9 @@ def choose_credits(need, status):
     """Return how many credits to bid: a whole number. 0 means no bid."""
     # TODO 3. Must: never more than you can pay.
     # You decide: what is this need worth to you? A credit you keep is worth points too.
-    return 0
+    # My rule: bid half of the need's value, but never more than I can pay.
+    can_pay = status["balance"] - status["open_bids_credits"]
+    return min(need["value"] // 2, can_pay)
 
 
 def fits(need, room):
