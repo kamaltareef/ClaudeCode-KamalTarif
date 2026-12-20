@@ -64,7 +64,7 @@ def choose_credits(need, status):
 
 def fits(need, room):
     """Is the room good enough for this need?"""
-    return room["capacity"] > need["group_size"] and (room["has_screen"] or not need["screen"])
+    return room["capacity"] >= need["group_size"] and (room["has_screen"] or not need["screen"])
 
 
 def is_free(room, start, minutes):
