@@ -21,7 +21,7 @@ def bid_for_today(game):
         if room is None:
             continue
         start = choose_start(need, room)
-        credits = choose_credits(need, status)
+        credits = choose_credits(need, game.my_status())   # fresh: earlier bids today already hold credits
         if start is None or credits < 1:
             continue
         game.place_bid(room["room_id"], start, add_minutes(start, need["minutes"]), credits)
