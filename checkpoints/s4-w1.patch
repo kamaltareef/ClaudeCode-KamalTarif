@@ -1,0 +1,483 @@
+diff --git a/.claude/hooks/protect_files.py b/.claude/hooks/protect_files.py
+index 4e0302a..75854f8 100644
+--- a/.claude/hooks/protect_files.py
++++ b/.claude/hooks/protect_files.py
+@@ -9,7 +9,7 @@ import sys
+ from pathlib import PurePosixPath
+ 
+ # Add your own: e.g. "docs/arena/core-rules.md" (the arena's fixed rules).
+-PROTECTED_FILES = {".env"}
++PROTECTED_FILES = {".env", "docs/arena/core-rules.md"}
+ PROTECTED_DIRS_JSON = {"data"}  # data/*.json is runtime data (ADR 0001)
+ 
+ 
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..529ae4c
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,44 @@
++{
++  "permissions": {
++    "allow": [
++      "Bash(python -m pytest *)",
++      "Bash(ruff check *)",
++      "Bash(git diff *)",
++      "Bash(git status *)"
++    ],
++    "ask": [
++      "Bash(git commit *)",
++      "Bash(pip install *)"
++    ],
++    "deny": [
++      "Bash(git push *)",
++      "Edit(tests/**)"
++    ]
++  },
++  "hooks": {
++    "PreToolUse": [
++      {
++        "matcher": "Edit|Write",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/py.sh\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect_files.py\"",
++            "onFailure": "block"
++          }
++        ]
++      }
++    ],
++    "PostToolUse": [
++      {
++        "matcher": "Edit|Write",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/py.sh\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_tests.py\"",
++            "timeout": 120
++          }
++        ]
++      }
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..00eb17b
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,15 @@
++# roombook — instructions for the agent
++
++## Project
++Study-room booking for the Kinneret College library. Python 3.11, standard library only, pytest.
++Source of truth for rules R1–R5: @docs/specs/0000-booking-rules.md
++
++## Commands
++- Tests: `python -m pytest -q`
++- Lint: `ruff check .`
++- CLI: `python -m roombook.cli free --room R101 --day 2026-12-06 --minutes 60`
++
++## Working rules for the agent
++- Allowed without asking: read files, run tests and lint, edit src/ and tests/.
++- Needs approval: installing a package, changing pyproject.toml, deleting a file, git commit.
++- Never: touch .env or keys, push to main, change an existing test to make it pass, edit data/*.json.
+diff --git a/docs/plans/0003-waitlist-tasks.md b/docs/plans/0003-waitlist-tasks.md
+new file mode 100644
+index 0000000..bbb495b
+--- /dev/null
++++ b/docs/plans/0003-waitlist-tasks.md
+@@ -0,0 +1,89 @@
++# Spec 0003 (waitlist): task list
++
++Spec: `docs/specs/0003-waitlist.md`
++
++Tests are written first (W1) and are not changed afterwards. If a test looks wrong, stop and ask.
++
++## Gate per task
++- Every pre-existing test stays green.
++- The new tests assigned to the task go green.
++- W1 is the only task that ends with red tests (on purpose). W6 ends with the full suite and `ruff check .` green.
++- The PostToolUse hook runs `pytest -x` after each `src/` edit and reports failures while later tests are still red. That is expected. Use the targeted runs.
++
++## Known issues left alone
++- Issue #1: `overlaps()` uses `<=`, so back-to-back bookings in the same room count as overlapping. Not fixed here.
++- Issue #2: Friday hours are not enforced. Not fixed here.
++- The tests avoid both: Sunday, and no adjacent bookings in the same room.
++
++## Tasks
++
++### W1: Write the tests
++- **Covers:** AC1–AC8, plus store tests from "Impact on the code".
++- **Files:** `tests/test_waitlist.py` (new). No edits to existing tests, `conftest.py` or `src/`. Run through the `test-writer` agent.
++- **Tests:**
++  - AC1: join a booked slot, entry is created and position == 1.
++  - AC2: join a free slot gives `NOT_FULL`, and `load_waitlist()` is empty.
++  - AC3: same student joins the same slot twice gives `ALREADY_WAITING`, and the list is unchanged.
++  - AC4: R102 with a group of 3 gives `OVER_CAPACITY`, and no entry is created.
++  - AC5: A, B and C join, A leaves, then B is at 1 and C at 2.
++  - AC6: A and B waiting, the holder cancels, so A is booked, A's entry is removed and B is at 1.
++  - AC7: A has 2 bookings that day, B is waiting after A, the holder cancels, so B is booked and A stays at 1.
++  - AC8: the only waiting student is at the daily limit, the holder cancels, so there is no booking, the slot is free and the entry stays.
++  - Extras from the spec rules: a cancelled booking does not make a slot "full"; `leave_waitlist` returns False for an unknown id; `WaitlistEntry` `to_dict`/`from_dict` round trip; `JsonStore` waitlist round trip; a missing `waitlist.json` loads as `[]`.
++- **Style:** one test per behaviour, named after the behaviour. No skip, xfail or mocking of rules. Helpers go inside the new file. Waitlist API names are used inside the tests, not at module import, so each test fails on its own and pytest still collects.
++- **Ends with:** pre-existing tests green. All new tests red, each for a missing-API reason, listed one by one.
++
++### W2: Model and storage
++- **Covers:** the foundation for AC1–AC8, and the model and store tests from W1.
++- **Files:** `src/roombook/models.py`, `src/roombook/store.py`.
++- **Work:**
++  - Add the `WaitlistEntry(id, room_id, student_id, start, end, group_size, seq)` dataclass with `to_dict` and `from_dict`, in the same style as `Booking`.
++  - Add `load_waitlist` and `save_waitlist` to `MemoryStore`, with an optional `waitlist` constructor argument.
++  - Add them to `JsonStore`, writing `data/waitlist.json` on first save. A missing file loads as `[]`.
++- **Ends with:** pre-existing tests green, and the entry and store tests from W1 green.
++
++### W3: Join the waitlist
++- **Covers:** AC2, AC3, AC4 and the entry-creation half of AC1.
++- **Files:** `src/roombook/rules.py` (add only `NOT_FULL` and `ALREADY_WAITING`), `src/roombook/service.py` (`join_waitlist`).
++- **Work:**
++  - Look up the room, so an unknown room raises `UnknownRoom`.
++  - Build a probe booking and call `validate_booking` against the active bookings. Keep only the R1, R2 and R5 codes: `OUTSIDE_HOURS`, `BAD_LENGTH`, `NOT_ON_SLOT`, `OVER_CAPACITY`.
++  - Do not report R3 or R4 as errors. If no active booking overlaps the slot, raise `NOT_FULL`. R4 is deliberately not checked at join.
++  - If the same student already has an entry for the same room, start and end, raise `ALREADY_WAITING`.
++  - Collect all codes into one `BookingError`. On success, save the entry with `seq = max(existing seq) + 1` (1 for an empty list).
++  - `validate_booking` is reused and not changed.
++- **Ends with:** pre-existing tests green, and the AC2, AC3 and AC4 tests green.
++
++### W4: Position and leave
++- **Covers:** AC5, and the position half of AC1.
++- **Files:** `src/roombook/service.py` (`waitlist_position`, `leave_waitlist`).
++- **Work:**
++  - `waitlist_position(entry_id)` returns the 1-based rank by `seq` among entries with the same room, start and end. It returns `None` for an unknown id.
++  - `leave_waitlist(entry_id)` removes the entry and returns True, or returns False if the entry does not exist.
++- **Ends with:** pre-existing tests green, and the AC1 and AC5 tests green.
++
++### W5: Promotion on cancel
++- **Covers:** AC6, AC7, AC8.
++- **Files:** `src/roombook/service.py` (extend `cancel_booking`, plus one private helper).
++- **Work:**
++  - After a successful cancel, load the entries for exactly the cancelled booking's room, start and end, ordered by `seq`.
++  - For each entry, call `create_booking`, which runs `validate_booking`, including R3 and R4. On success, remove that entry and stop, so at most one entry is promoted. On `BookingError`, skip the entry; it keeps its place.
++  - `cancel_booking` still returns True or False as before. A cancel of an unknown or already-cancelled booking does not run promotion.
++- **Ends with:** pre-existing tests green, and all of AC1–AC8 green (the whole new file).
++
++### W6: Final check (no new code)
++- **Files:** none, unless a check fails.
++- **Work:** run `python -m pytest -q` and `ruff check .`. Compare the code against each line of "Impact on the code" in the spec. Confirm the non-goals were not built (no CLI commands, no notifications, no cutoff). Confirm `tests/test_waitlist.py` is unchanged since W1 with `git diff`. Confirm `data/*.json` and `pyproject.toml` were not touched.
++- **Ends with:** full suite and ruff green. Then stop and ask whether to commit.
++
++## Coverage matrix
++| AC | Test written | Turns green |
++| --- | --- | --- |
++| AC1 | W1 | W4 (entry in W3, position in W4) |
++| AC2, AC3, AC4 | W1 | W3 |
++| AC5 | W1 | W4 |
++| AC6, AC7, AC8 | W1 | W5 |
++
++## Verification after each task
++- `python -m pytest -q tests/test_waitlist.py`, `python -m pytest -q` and `ruff check .`.
++- `tests/test_rules.py` and `tests/test_service.py` pass unchanged.
+diff --git a/docs/specs/0003-waitlist.draft.md b/docs/specs/0003-waitlist.draft.md
+deleted file mode 100644
+index 92adc59..0000000
+--- a/docs/specs/0003-waitlist.draft.md
++++ /dev/null
+@@ -1,38 +0,0 @@
+-# Spec 0003 — Waitlist (DRAFT)
+-
+-Status: Draft · Owner: <your pair> · issue: #3
+-
+-> This is a first draft, written quickly from issue #3. It is **not ready to implement**:
+-> some criteria are vague, some cases are missing and the open questions are still open.
+-> Session 4 starts here — refine it before anyone writes code.
+-
+-## Background
+-During exam period every room is booked in advance, but many bookings are cancelled at the
+-last minute and the room sits empty.
+-
+-## Goal
+-When someone cancels, the room goes to a student who was waiting for it.
+-
+-## Use cases
+-1. A student joins the waitlist for a room that is taken.
+-2. A student sees their place in line.
+-3. A student leaves the waitlist.
+-4. Someone cancels, and the next student in line gets the room.
+-
+-## Acceptance criteria
+-- **Given** a room is taken, **when** a student joins the waitlist, **then** they are on the list.
+-- **Given** students are waiting, **when** the booking is cancelled, **then** the next student gets the room.
+-- A student can leave the waitlist.
+-- The daily limit still applies.
+-
+-## Impact on the code
+-Probably `models`, `store` and `service`. Not decided yet.
+-
+-## Non-goals
+-- Notifications (email/SMS).
+-
+-## Open questions
+-- [ ] What happens if the next student's group is bigger than the room?
+-- [ ] Is the waitlist for an exact time or for a range?
+-- [ ] How far in advance does a waitlist close?
+-- [ ] What happens if the next student would break the 2-bookings-per-day limit?
+diff --git a/docs/specs/0003-waitlist.md b/docs/specs/0003-waitlist.md
+new file mode 100644
+index 0000000..d718b51
+--- /dev/null
++++ b/docs/specs/0003-waitlist.md
+@@ -0,0 +1,62 @@
++# Spec 0003 — Waitlist
++
++Status: Approved · Owner: roombook team · issue: #3
++
++## Background
++During exam period every room is booked in advance, but many bookings are cancelled at the last minute and the freed room sits empty, because no one knows it is available. The Student Union asked (issue #3) for a way to queue for a taken room.
++
++## Goal
++When a booking is cancelled, the room is given immediately to the first waiting student who passes all rules R1–R5, with no manual step and no free slot left empty while an eligible student is waiting.
++
++## Use cases
++1. A student wants to join the waitlist for a taken slot so that they get it if it is cancelled.
++2. A student wants to see their position in line so that they know how likely they are to get the room.
++3. A student wants to leave the waitlist so that they are not booked into a room they no longer need.
++4. A student who cancels wants the room to pass automatically to the next student in line, so that it is not wasted.
++
++## Rules
++- A waitlist entry is for an **exact slot**: the same room, same day, same start and same end. No ranges.
++- Entries for a slot are ordered by when they joined (first to join is first served).
++- **Joining** checks, with the existing error codes: unknown room, R1 `OUTSIDE_HOURS`, R2 `BAD_LENGTH` / `NOT_ON_SLOT`, R5 `OVER_CAPACITY`. It also checks two new rules:
++  - `NOT_FULL`: the slot is free, meaning no active booking overlaps it (R3). The student should book it directly.
++  - `ALREADY_WAITING`: the same student already has an entry for the same room, day, start and end.
++- **Promotion** runs right after a booking is cancelled. It looks at the entries for exactly the cancelled booking's slot, in order. The first entry for which `validate_booking` returns no errors becomes a real booking and its entry is removed. The check includes R4 `DAILY_LIMIT` and R3 `OVERLAP`.
++- An entry that fails at promotion is **skipped and keeps its place**. At most one entry is promoted per cancellation.
++- A cancelled booking is not counted by any rule (as in spec 0000).
++
++## Acceptance criteria
++Every criterion becomes at least one test.
++
++- **AC1** — **Given** room R101 is booked 10:00–11:00 on Sunday, **when** a student joins the waitlist for R101 10:00–11:00 that day, **then** an entry is created and their position is 1.
++- **AC2** — **Given** room R101 has no booking overlapping 10:00–11:00 on Sunday, **when** a student joins the waitlist for that slot, **then** a `NOT_FULL` error is returned and no entry is created.
++- **AC3** — **Given** a student is already waiting for R101 10:00–11:00 on Sunday, **when** the same student joins the same slot again, **then** an `ALREADY_WAITING` error is returned and the list is unchanged.
++- **AC4** — **Given** room R102 has capacity 2 and is booked 10:00–11:00, **when** a group of 3 joins the waitlist for that slot, **then** an `OVER_CAPACITY` error is returned and no entry is created.
++- **AC5** — **Given** students A, B and C joined the waitlist for the same slot in that order, **when** A leaves, **then** A's entry is removed and B is in position 1 and C is in position 2.
++- **AC6** — **Given** A and B are waiting for a slot, **when** the booking holding that slot is cancelled, **then** A gets a booking for the slot, A's entry is removed, and B stays in the list in position 1.
++- **AC7** — **Given** A already has 2 active bookings that day and B is waiting after A, **when** the booking holding the slot is cancelled, **then** B gets the booking, and A stays in the list in position 1 (A's place is kept).
++- **AC8** — **Given** the only waiting student would break the 2-per-day limit, **when** the booking holding the slot is cancelled, **then** no booking is created, the slot is free, and the entry stays in the list.
++
++## Impact on the code
++- `models.py`: new dataclass `WaitlistEntry(id, room_id, student_id, start, end, group_size, seq)` with `to_dict` / `from_dict`. `seq` is a monotonically increasing integer that defines the order.
++- `store.py`: `load_waitlist()` and `save_waitlist(entries)` on both `MemoryStore` and `JsonStore`. `JsonStore` stores them in `data/waitlist.json`, which the code creates at runtime when it first saves (as `bookings.json` is). If the file is missing it loads as an empty list.
++- `service.py`, on `BookingService`:
++  - `join_waitlist(room_id, student_id, start, end, group_size=1) -> WaitlistEntry`. Raises `BookingError` with the codes above.
++  - `leave_waitlist(entry_id) -> bool`. Returns False if the entry does not exist.
++  - `waitlist_position(entry_id) -> int | None`. 1-based position among the entries for the same slot.
++  - `cancel_booking` is extended to run promotion after a successful cancel.
++- `rules.py`: new error codes `NOT_FULL` and `ALREADY_WAITING`. The existing `validate_booking` is reused for promotion and is not changed.
++
++## Non-goals
++Version 1 stays small. The following are not done, even though they sound related:
++- CLI commands for the waitlist (`waitlist join/show/leave`). Version 1 covers the service layer only.
++- Notifications (email/SMS), and any confirmation step before a student gets the room.
++- A closing time or cutoff for joining or for promotion.
++- Waiting for a range of times, for any room, or for a partly overlapping slot. Entries match exact slots only.
++- Retrying when a student's situation changes later. For example, if A is skipped for `DAILY_LIMIT` and then cancels one of their other bookings, A is not promoted until the next cancellation of that slot.
++- Rejecting a join because of the 2-per-day limit (R4) up front. R4 is checked only at promotion.
++- A cap on how many waitlists one student may join, and expiry or purging of entries for past slots.
++- Recording on a booking that it came from the waitlist, and any audit trail.
++- Permissions and identity: `student_id` stays a free-form string.
++
++## Open questions
++None. The librarian's answers cover the open points of the draft.
+diff --git a/src/roombook/rules.py b/src/roombook/rules.py
+index 108b544..d432c45 100644
+--- a/src/roombook/rules.py
++++ b/src/roombook/rules.py
+@@ -31,7 +31,7 @@ def opening_hours(day: date) -> tuple[time, time] | None:
+ 
+ def overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
+     """True when two time ranges share at least one minute (R3)."""
+-    return a_start <= b_end and b_start <= a_end
++    return a_start < b_end and b_start < a_end
+ 
+ 
+ def _on_slot(moment: datetime) -> bool:
+diff --git a/tests/test_rules.py b/tests/test_rules.py
+index d1298b3..2601d29 100644
+--- a/tests/test_rules.py
++++ b/tests/test_rules.py
+@@ -23,6 +23,14 @@ def test_overlaps_containment():
+     assert overlaps(at(SUNDAY, "09:00"), at(SUNDAY, "12:00"), at(SUNDAY, "10:00"), at(SUNDAY, "10:30"))
+ 
+ 
++def test_back_to_back_is_not_overlap():
++    # R3: a booking that starts exactly when the previous one ends is allowed
++    assert not overlaps(
++        at(SUNDAY, "10:00"), at(SUNDAY, "11:00"),
++        at(SUNDAY, "11:00"), at(SUNDAY, "12:00"),
++    )
++
++
+ def test_valid_booking_has_no_errors(rooms):
+     assert validate_booking(booking(), rooms[0], []) == []
+ 
+diff --git a/tests/test_waitlist.py b/tests/test_waitlist.py
+new file mode 100644
+index 0000000..feaeef0
+--- /dev/null
++++ b/tests/test_waitlist.py
+@@ -0,0 +1,153 @@
++"""Tests for spec 0003 (waitlist). Waitlist API names are used inside the test bodies only."""
++
++import pytest
++
++from conftest import SUNDAY, at
++from roombook.service import BookingError
++from roombook.store import JsonStore
++
++SLOT_START = "10:00"
++SLOT_END = "11:00"
++
++
++def book_slot(service, room="R101", student="holder", size=1):
++    return service.create_booking(room, student, at(SUNDAY, SLOT_START), at(SUNDAY, SLOT_END), size)
++
++
++def join(service, student, room="R101", size=1):
++    return service.join_waitlist(room, student, at(SUNDAY, SLOT_START), at(SUNDAY, SLOT_END), size)
++
++
++def active_bookings(service, room="R101"):
++    return [b for b in service.store.load_bookings() if b.room_id == room and not b.cancelled]
++
++
++def fill_day_for(service, student):
++    """Give the student 2 active bookings on Sunday in another room, away from the slot."""
++    service.create_booking("R201", student, at(SUNDAY, "08:00"), at(SUNDAY, "09:00"))
++    service.create_booking("R201", student, at(SUNDAY, "14:00"), at(SUNDAY, "15:00"))
++
++
++def test_join_taken_slot_creates_entry_at_position_one(service):
++    book_slot(service)
++    entry = join(service, "alice")
++    assert entry.student_id == "alice"
++    assert [e.id for e in service.store.load_waitlist()] == [entry.id]
++    assert service.waitlist_position(entry.id) == 1
++
++
++def test_join_free_slot_is_rejected_as_not_full_and_creates_no_entry(service):
++    with pytest.raises(BookingError) as err:
++        join(service, "alice")
++    assert "NOT_FULL" in err.value.codes
++    assert service.store.load_waitlist() == []
++
++
++def test_join_same_slot_twice_is_rejected_as_already_waiting_and_list_unchanged(service):
++    book_slot(service)
++    first = join(service, "alice")
++    with pytest.raises(BookingError) as err:
++        join(service, "alice")
++    assert "ALREADY_WAITING" in err.value.codes
++    assert [e.id for e in service.store.load_waitlist()] == [first.id]
++
++
++def test_join_over_capacity_group_is_rejected_and_creates_no_entry(service):
++    book_slot(service, room="R102")
++    with pytest.raises(BookingError) as err:
++        join(service, "alice", room="R102", size=3)
++    assert "OVER_CAPACITY" in err.value.codes
++    assert service.store.load_waitlist() == []
++
++
++def test_leaving_first_in_line_moves_the_others_up(service):
++    book_slot(service)
++    a = join(service, "A")
++    b = join(service, "B")
++    c = join(service, "C")
++    assert service.leave_waitlist(a.id) is True
++    assert a.id not in [e.id for e in service.store.load_waitlist()]
++    assert service.waitlist_position(b.id) == 1
++    assert service.waitlist_position(c.id) == 2
++
++
++def test_cancel_promotes_first_waiting_student_and_keeps_the_next_at_position_one(service):
++    holder = book_slot(service)
++    a = join(service, "A")
++    b = join(service, "B")
++    assert service.cancel_booking(holder.id) is True
++    assert [x.student_id for x in active_bookings(service)] == ["A"]
++    remaining = [e.id for e in service.store.load_waitlist()]
++    assert a.id not in remaining
++    assert remaining == [b.id]
++    assert service.waitlist_position(b.id) == 1
++
++
++def test_cancel_skips_student_at_daily_limit_and_promotes_next_while_keeping_their_place(service):
++    fill_day_for(service, "A")
++    holder = book_slot(service)
++    a = join(service, "A")
++    join(service, "B")
++    assert service.cancel_booking(holder.id) is True
++    assert [x.student_id for x in active_bookings(service)] == ["B"]
++    assert [e.id for e in service.store.load_waitlist()] == [a.id]
++    assert service.waitlist_position(a.id) == 1
++
++
++def test_cancel_with_only_a_student_at_daily_limit_leaves_slot_free_and_entry_in_place(service):
++    fill_day_for(service, "A")
++    holder = book_slot(service)
++    a = join(service, "A")
++    assert service.cancel_booking(holder.id) is True
++    assert active_bookings(service) == []
++    assert [e.id for e in service.store.load_waitlist()] == [a.id]
++    assert service.waitlist_position(a.id) == 1
++
++
++def test_cancelled_booking_does_not_make_slot_full(service):
++    holder = book_slot(service)
++    service.cancel_booking(holder.id)
++    with pytest.raises(BookingError) as err:
++        join(service, "alice")
++    assert "NOT_FULL" in err.value.codes
++
++
++def test_leave_unknown_entry_returns_false(service):
++    assert service.leave_waitlist("nope") is False
++
++
++def test_waitlist_entry_dict_round_trip():
++    from roombook.models import WaitlistEntry
++
++    entry = WaitlistEntry(
++        id="w1",
++        room_id="R101",
++        student_id="alice",
++        start=at(SUNDAY, SLOT_START),
++        end=at(SUNDAY, SLOT_END),
++        group_size=2,
++        seq=7,
++    )
++    assert WaitlistEntry.from_dict(entry.to_dict()) == entry
++
++
++def test_json_store_waitlist_round_trip(tmp_path):
++    from roombook.models import WaitlistEntry
++
++    entry = WaitlistEntry(
++        id="w1",
++        room_id="R101",
++        student_id="alice",
++        start=at(SUNDAY, SLOT_START),
++        end=at(SUNDAY, SLOT_END),
++        group_size=3,
++        seq=1,
++    )
++    store = JsonStore(tmp_path)
++    store.save_waitlist([entry])
++    assert (tmp_path / "waitlist.json").exists()
++    assert JsonStore(tmp_path).load_waitlist() == [entry]
++
++
++def test_json_store_missing_waitlist_file_loads_as_empty_list(tmp_path):
++    assert JsonStore(tmp_path).load_waitlist() == []
