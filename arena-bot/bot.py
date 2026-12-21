@@ -15,9 +15,11 @@ from datetime import date, datetime, timedelta
 
 DAILY_LIMIT = 2                         # R4: at most 2 bookings a day
 HOT_FROM, HOT_TO = 9 * 60, 13 * 60 + 30  # the hours where the rivals like to bid (minutes since midnight)
-QUIET_SHARE = 0.20                      # share of a need's value that I bid on a slot nobody should want
+QUIET_SHARE = 0.10                      # share of a need's value that I bid on a slot nobody should want
 BUSY_SHARE = 0.40                       # share I bid on a slot that rivals are likely to want
 MIN_BID = 2
+SCARCE = 50                             # below this many free credits, credits are scarce: bid more on quiet slots
+SCARCE_QUIET = 0.30
 BLUFF = True                            # tactic 1: send decoy messages to the rivals (allowed: "bluffing is allowed")
 SELL_SPARE = True                       # tactics 2+3: offer a booking that I do not need to the rivals, for credits
 BUY = True                              # try to buy a booking when a need is still open after the bids
@@ -103,7 +105,7 @@ def risk_of(room, a, b, fitting):
 def choose_credits(need, risk, can_pay, rules):
     """A whole number of credits, never more than I can pay. 0 means no bid."""
     leftover = rules.get("leftover_credit_value", 0.25)
-    share = BUSY_SHARE if risk > 0 else QUIET_SHARE
+    share = BUSY_SHARE if risk > 0 else (SCARCE_QUIET if can_pay < SCARCE else QUIET_SHARE)
     credits = max(MIN_BID, round(need["value"] * share))
     worth_it = int(need["value"] / max(leftover, 0.01))              # above this a credit costs more than the need pays
     return max(0, min(credits, can_pay, worth_it))
