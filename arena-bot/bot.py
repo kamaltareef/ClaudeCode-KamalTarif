@@ -160,8 +160,9 @@ def offer_gain(offer, status, market, rules):
         return None
     leftover = rules.get("leftover_credit_value", 0.25)
     today = market["round"] - 1
-    later = any(n["day"] > today for n in status["needs"])
-    credit_worth = leftover * (2 if later else 1)                    # credits can still buy something on later days
+    covered_now = covered_needs(status["needs"], status["bookings"], rooms, market, rules)
+    later = any(n["day"] > today and n["id"] not in covered_now for n in status["needs"])
+    credit_worth = leftover * (2 if later else 1)                    # credits can still buy a room for an open later need
 
     def points(bookings):
         covered = covered_needs(status["needs"], bookings, rooms, market, rules)
