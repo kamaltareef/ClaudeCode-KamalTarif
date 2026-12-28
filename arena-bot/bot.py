@@ -119,16 +119,22 @@ def bid_for_today(game):
     reserve = round(RESERVE_SHARE * sum(n["value"] for n in open_needs if n["day"] > today))
     placed = []                                       # windows I already bid on today: (room_id, from, to)
     lowest = None                                     # my lowest main bid: a backup must stay below it
+    plans, free = [], free_credits(status)            # first plan every main bid, then place them
     for i, need in enumerate(todo):
-        can_pay = free_credits(status) - reserve
         others = len(todo) - i - 1
         # a need of today beats a later one
-        can_pay = max(can_pay, free_credits(status) // 2) - MIN_BID * others
-        slot = choose_slot(need, market["rooms"], placed, memory, chance)
+        can_pay = max(free - reserve, free // 2) - MIN_BID * others
+        taken = [window(p["slot"], p["need"]) for p in plans]
+        slot = choose_slot(need, market["rooms"], taken, memory, chance)
         credits = choose_credits(need, slot[2], can_pay, rules) if slot else 0
-        if credits >= 1 and place(game, need, slot, credits, placed):
-            lowest = min(credits, lowest or credits)
-            status = get_status(game)                 # fresh: this bid now holds credits
+        if credits >= 1:
+            plans.append({"need": need, "slot": slot, "credits": credits})
+            free -= credits
+    put_in_order(plans, free)
+    for plan in plans:
+        if place(game, plan["need"], plan["slot"], plan["credits"], placed):
+            lowest = min(plan["credits"], lowest or plan["credits"])
+    status = get_status(game)                         # fresh: these bids now hold credits
     if status.get("role") == "saboteur":              # rooms to give away: see give_rooms_away
         filler = {"minutes": 60, "group_size": 1, "screen": False, "value": 0}
         for _ in range(DAILY_LIMIT - held_today - len(todo)):
@@ -138,20 +144,67 @@ def bid_for_today(game):
                 status = get_status(game)
     if lowest is None:
         return
+    wide = wide_need(plans)
     for _ in range(BACKUPS):
         for need in todo:
-            slot = choose_slot(need, market["rooms"], placed, memory, chance)
+            slot = None
+            if wide and need["id"] == wide["id"]:     # a room that is good for both needs, if there is one
+                slot = choose_slot(wide, market["rooms"], placed, memory, chance)
+                need = wide if slot else need
+            slot = slot or choose_slot(need, market["rooms"], placed, memory, chance)
             credits = min(max(1, round(need["value"] * BACKUP_SHARE)), lowest - 1,
                           free_credits(status) - reserve)
             if slot and credits >= 1 and place(game, need, slot, credits, placed):
                 status = get_status(game)
 
 
+def window(slot, need):
+    """(room_id, from, to) of a bid, in minutes since midnight."""
+    room, start, _ = slot
+    return room["room_id"], to_min(start), to_min(start) + need["minutes"]
+
+
+def in_the_way(plans):
+    """Two needs of today, the first one counted first. Would it take the room that I won for the second one,
+    and leave a room that is too small? The arena gives each need the first booking that fits, in the order
+    they were won."""
+    if len(plans) != 2:
+        return False
+    first, second = plans
+    return would_cover(second, first["need"]) and not would_cover(first, second["need"])
+
+
+def would_cover(plan, need):
+    return fits(need, plan["slot"][0]) and plan["need"]["minutes"] >= need["minutes"]
+
+
+def put_in_order(plans, free):
+    """The highest bid is won first. So, when the order matters, the need that is counted first gets the
+    higher bid."""
+    if in_the_way(plans) and plans[0]["credits"] <= plans[1]["credits"]:
+        first, second = plans
+        if second["credits"] + 1 - first["credits"] <= free:
+            first["credits"] = second["credits"] + 1
+        elif first["credits"] > 1:
+            second["credits"] = first["credits"] - 1
+
+
+def wide_need(plans):
+    """A backup is won after the main bids, so there the order is wrong. A backup room for the first need must
+    then be good for the second need too. None when the order does not matter."""
+    if not in_the_way(plans):
+        return None
+    first, second = plans[0]["need"], plans[1]["need"]
+    return {**first, "group_size": max(first["group_size"], second["group_size"]),
+            "screen": first["screen"] or second["screen"],
+            "minutes": max(first["minutes"], second["minutes"])}
+
+
 def place(game, need, slot, credits, placed):
     room, start, _ = slot
     ok = game.place_bid(room["room_id"], start, add_minutes(start, need["minutes"]), credits).get("ok")
     if ok:
-        placed.append((room["room_id"], to_min(start), to_min(start) + need["minutes"]))
+        placed.append(window(slot, need))
     return ok
 
 
@@ -323,8 +376,8 @@ def is_last_day(game):
 
 
 def cancel_spare_bookings(game):
-    """A booking that covers no need is worth nothing at the end, and in the class match the two players who
-    kept 3 spare rooms lost points. The credits are already paid, so cancelling costs nothing."""
+    """A booking that covers no need is worth nothing at the end, and in the second class match each spare
+    room cost 4 points. The credits are already paid, so cancelling costs nothing."""
     status, market, rules = get_status(game), game.see_market(), get_rules(game)
     if rules.get("cancel", "not_allowed") == "not_allowed":
         return
