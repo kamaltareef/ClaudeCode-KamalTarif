@@ -135,11 +135,20 @@ def trade_today(game):
 
 
 def answer_offers(game):
-    for offer in list(game.my_status()["open_offers_to_you"]):       # the status changes after each accept
-        status, market = game.my_status(), game.see_market()
-        gain = offer_gain(offer, status, market, get_rules(game))
-        if gain is not None and gain >= 1:                           # only a clear gain; a note never counts
-            game.accept_trade(offer["id"])
+    """Accept the offer with the highest gain, then look again: each accept changes what the other offers are worth."""
+    tried = set()
+    while True:
+        status, market, rules = game.my_status(), game.see_market(), get_rules(game)
+        good = []
+        for offer in status["open_offers_to_you"]:
+            gain = offer_gain(offer, status, market, rules) if offer["id"] not in tried else None
+            if gain is not None and gain >= 1:                       # only a clear gain; a note never counts
+                good.append((gain, offer["id"]))
+        if not good:
+            return
+        best = max(good, key=lambda g: g[0])[1]                      # equal gains: the first offer
+        tried.add(best)
+        game.accept_trade(best)
 
 
 def offer_gain(offer, status, market, rules):

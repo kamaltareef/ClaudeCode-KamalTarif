@@ -50,3 +50,34 @@ The examples: a leftover credit worth 0.25, an open need of today worth 10, an o
 - **Given** I have no needs on later days, **when** the offer arrives, **then** the bot accepts (10 - 7.5 = +2.5 points).
 - **Given** my bookings already cover every need on later days, **when** the offer arrives, **then** the bot accepts
   (+2.5 points).
+
+### 5. A room for a room
+The same rule as criterion 1: the bot accepts only when the gain is at least 1 point. The examples: the last day, no
+credits in the deal, my booking covers a need worth 20, and another need worth 30 is open.
+
+- **Given** the rival's room covers the open need worth 30, **when** the rival offers it for my booking, **then** the bot
+  accepts (30 - 20 = +10 points).
+- **Given** the rival's room covers only the same need as my booking, **when** the rival offers it for my booking,
+  **then** the bot refuses (0 points).
+
+### 6. Several rooms in one offer
+The bot counts the gain of the whole deal, and refuses when the deal would leave me with more than 2 bookings on one day
+(R4), however large the gain. It counts the bookings after the deal: the ones I give away no longer count.
+The examples: the last day, a leftover credit worth 0.25, needs of today worth 20, 30 and 40.
+
+- **Given** I hold no bookings, **when** a rival offers two rooms that cover the needs worth 20 and 30 for 40 credits,
+  **then** the bot accepts (50 - 10 = +40 points, 2 bookings).
+- **Given** I hold a booking that covers the need worth 20, **when** a rival offers two rooms that cover the needs worth
+  30 and 40 for 40 credits, **then** the bot refuses (+60 points, but 3 bookings).
+- **Given** the same booking, **when** the rival offers the same two rooms for 40 credits and my booking, **then** the
+  bot accepts (70 - 20 - 10 = +40 points, 2 bookings).
+
+### 7. Several offers at the same time
+The bot accepts the offer with the highest gain first. Then it checks the other offers again, because each accepted deal
+changes what they are worth. With equal gains, it takes the first offer. The examples: the last day, 60 credits, a
+leftover credit worth 0.25, two rivals who each offer a room that fits, one for 40 credits and one for 10.
+
+- **Given** one open need worth 30, **when** both offers wait, in any order, **then** the bot accepts only the one for
+  10 credits (+27.5 points, not +20).
+- **Given** two open needs worth 30 and 20, and either room covers either need, **when** both offers wait, **then** the
+  bot accepts the one for 10 credits first, and then the one for 40 (+27.5, then +10 points).
