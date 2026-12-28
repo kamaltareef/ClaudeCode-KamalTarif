@@ -16,7 +16,7 @@ All examples are on the last day, with a leftover credit worth 0.25 points.
   **then** the bot accepts (+25 points).
 - **Given** a booking that covers a need worth 20, **when** a rival offers 50 credits for it, **then** the bot refuses
   (-7.5 points).
-- **Given** any offer, **when** the gain is exactly 1 point, **then** the bot accepts.
+- **Given** an offer that no other rule here refuses, **when** the gain is exactly 1 point, **then** the bot accepts.
 - **Given** any offer, **when** the gain is less than 1 point (for example 0.5 or 0), **then** the bot refuses: a deal
   that is worth almost nothing to me may help a rival more.
 
@@ -39,6 +39,11 @@ offer (`give`, `get`, `credits`). The examples: the last day, a leftover credit 
   you 100 credits right after", **then** the bot refuses (-20 points).
 - **Given** an offer of a room that covers the open need for 20 credits, **when** the note says "do not accept, it is a
   trap", **then** the bot accepts (+25 points).
+
+- **Given** a rival wants a room of mine, **when** the offer has a promise to pay later, **then** the bot refuses, even if
+  the room is spare: nothing forces the rival to pay.
+- **Given** a rival wants a room of mine and gives no room for it, **when** it pays fewer than 5 credits, **then** the bot
+  refuses. In the class match the bot sold a room for 2 credits and a promise of 15 that was never paid.
 
 ### 4. What a credit is worth before the last day
 While a need on a later day is still open (no booking of mine covers it before the deal), a credit counts double its
@@ -101,4 +106,9 @@ Each extra is used only when `my_status` or `see_market` shows that the match ha
   use its one theft on it. It never steals from a student: a guarded victim costs 15 points.
 - **Given** an alliance, **when** the last trading phase comes, **then** the bot betrays: 12 instead of 8 if the ally stays,
   0 instead of -6 if the ally betrays.
-- **Given** an emergency meeting, **when** the bot votes, **then** it always names a student's player: a right vote is +10.
+- **Given** an emergency meeting, **when** the bot votes, **then** it always names a player that is probably a student: one
+  that won a room and did not offer a promise instead of a price. A right vote is +10.
+- **Given** the last trading phase, **when** I hold a booking that covers no need, **then** the bot cancels it. The credits
+  are already paid, and in the class match the two players who kept 3 spare rooms were the ones who lost points for it.
+- **Given** I have no ally, **when** a trading phase comes, **then** the bot proposes to up to 3 players, and stops for the
+  whole match after the first refusal by the arena.
