@@ -86,7 +86,8 @@ def cancel_booking(booking_id: str) -> dict:
 def find_free_rooms(
     start: str, minutes: int = 60, group_size: int = 1, needs_screen: bool = False
 ) -> list[dict]:
-    """Find rooms that are free for the whole period starting at start ("YYYY-MM-DDTHH:MM", on the hour or half hour), seating at least group_size."""
+    """Find rooms that are free for the whole period starting at start ("YYYY-MM-DDTHH:MM", on the hour or
+    half hour), seating at least group_size."""
     try:
         begin = datetime.fromisoformat(start)
     except ValueError:
