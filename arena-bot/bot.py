@@ -23,9 +23,11 @@ HOT_FROM, HOT_TO = 9 * 60, 13 * 60 + 30  # the hours where the rivals like to bi
 QUIET_SHARE = 0.15                      # share of a need's value that I bid on a slot nobody should want
 BUSY_SHARE = 0.40                       # share I bid on a slot that rivals are likely to want
 BACKUP_SHARE = 0.06  # share for a backup bid: less than every main bid, so the main bids go first
-BACKUPS = 2                             # backup bids for each need of today
+BACKUPS = 4                             # backup bids for each need of today
 MIN_BID = 2
 MIN_GAIN = 1                            # accept a trade only when I gain at least this many points
+# a room of mine never leaves for fewer credits than this, even a spare one
+MIN_PRICE = 5
 BLUFF = True                            # send decoy messages to the rivals (allowed: "bluffing is allowed")
 SELL_SPARE = True                       # offer a booking that I do not need to the rivals, for credits
 BUY = True                              # try to buy a booking when a need is still open after the bids
@@ -40,6 +42,10 @@ class Memory:
     def __init__(self):
         self.taken = Counter()  # (room_id, half hour) -> how many winning bookings of rivals were there
         self.days = set()
+        self.seen = set()               # rounds whose winners I already counted
+        self.winners = Counter()        # player -> how many bids I saw it win
+        self.too_late = False           # a player I proposed to already had an ally
+        self.scammers = set()           # players that offered me a promise instead of a price
         self.offered = set()            # spare bookings I already offered for sale
         self.surge = {}                 # day -> how many times more the needs of that day are worth
 
@@ -53,6 +59,11 @@ def memory_of(game):
     if status["agent"] not in memories or first:
         memories[status["agent"]] = Memory()
     memory = memories[status["agent"]]
+    offers = status["open_offers_to_you"]
+    memory.scammers |= {o["from"] for o in offers if o["get"] and o.get("promise")}
+    if market["round"] not in memory.seen and market["last_winning_bids"]:
+        memory.seen.add(market["round"])
+        memory.winners.update(win["agent"] for win in market["last_winning_bids"] if win.get("won", True))
     effects = (market.get("event_of_the_day") or {}).get("effects", {})
     if effects.get("need_multiplier"):
         memory.surge[market["round"] - 1] = effects["need_multiplier"]
@@ -205,6 +216,8 @@ def trade_today(game):
     safely(answer_offers, game)
     if get_status(game).get("role") == "saboteur":
         safely(give_rooms_away, game)
+    elif is_last_day(game):
+        safely(cancel_spare_bookings, game)
     elif SELL_SPARE:
         safely(sell_spare_bookings, game)
     if BLUFF:
@@ -239,6 +252,10 @@ def offer_gain(offer, status, market, rules):
     offered = {w["booking_id"]: w for w in market["last_winning_bids"]}
     mine = {b["id"]: b for b in status["bookings"]}
     if any(i not in offered for i in offer["give"]) or any(i not in mine for i in offer["get"]):
+        return None
+    if offer["get"] and offer.get("promise"):  # nothing forces a rival to keep a promise
+        return None
+    if offer["get"] and not offer["give"] and offer["credits"] < MIN_PRICE:
         return None
     pay = -offer["credits"]                                          # > 0: I pay, < 0: they pay me
     if pay > status["balance"]:
@@ -298,6 +315,24 @@ def send_decoys(game):
     for i, name in enumerate(rival_names(game)[:max(limit, 0)]):
         game.send_message(
             name, DECOYS[(market["round"] + i) % len(DECOYS)][:rules.get("message_max_chars", 280)])
+
+
+def is_last_day(game):
+    market = game.see_market()
+    return market["round"] == market["rounds"]
+
+
+def cancel_spare_bookings(game):
+    """A booking that covers no need is worth nothing at the end, and in the class match the two players who
+    kept 3 spare rooms lost points. The credits are already paid, so cancelling costs nothing."""
+    status, market, rules = get_status(game), game.see_market(), get_rules(game)
+    if rules.get("cancel", "not_allowed") == "not_allowed":
+        return
+    rooms = {room["room_id"]: room for room in market["rooms"]}
+    used = used_bookings(status["needs"], status["bookings"], rooms, market, rules)
+    for booking in status["bookings"]:
+        if booking["id"] not in used:
+            game.cancel_booking(booking["id"])
 
 
 def sell_spare_bookings(game):
@@ -369,6 +404,14 @@ def players(game):
     return [name for name in status.get("reputation", {}) if name != status["agent"]] or rival_names(game)
 
 
+def real_players(game):
+    """The players that are probably students. The arena may add players of its own under innocent names: they
+    win no rooms, and they offer a promise instead of a price."""
+    memory = memory_of(game)
+    names = [n for n in players(game) if n not in HOUSE_BOTS and n not in memory.scammers]
+    return [n for n in names if memory.winners[n]] or names
+
+
 def guard_bookings(game):
     if "guarded" in game.my_status():
         game.guard()
@@ -431,7 +474,7 @@ def answer_dilemma(game):
         "lights_out": "go" if many else "stay",                      # with many players somebody stays
         "big_table": "alone",                                        # +2 for sure
         "lucky_draw": "safe",                                        # the same average, without the luck
-        "two_thirds": chance.randint(17, 25),  # two thirds of a guess of two thirds of 50
+        "two_thirds": chance.randint(9, 13),  # two thirds of a guess of two thirds of 50
     }
     if dilemma["id"] in answers:
         game.answer_dilemma(answers[dilemma["id"]])
@@ -448,13 +491,15 @@ def handle_alliance(game):
         return
     if status["alliance_proposals_to_me"]:
         game.accept_alliance(status["alliance_proposals_to_me"][0])
-    elif market["round"] == 1:
-        names = [n for n in players(game)
-                 if n not in HOUSE_BOTS and n not in status["alliance_proposals_from_me"]]
-        random.Random(status["agent"]).shuffle(names)
+    else:
+        asked = status["alliance_proposals_from_me"]
+        memory = memory_of(game)
+        names = [n for n in real_players(game) if n not in asked and not memory.too_late]
+        random.Random(f"{status['agent']}:{market['date']}").shuffle(names)
         for name in names[:3]:
             if not game.propose_alliance(name).get("ok"):
-                break  # somebody was faster: do not collect errors
+                memory.too_late = True  # it has an ally already: one error is enough
+                break
 
 
 def give_rooms_away(game):
@@ -483,7 +528,7 @@ def vote(game):
         return
     # voted out before, and it was not the saboteur
     out = {m["voted_out"] for m in status.get("meetings_so_far", [])}
-    names = [n for n in players(game) if n not in HOUSE_BOTS and n not in out]
+    names = [n for n in real_players(game) if n not in out]
     if not names:
         game.vote("skip")
         return
