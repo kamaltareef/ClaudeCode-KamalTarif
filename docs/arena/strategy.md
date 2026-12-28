@@ -1,4 +1,4 @@
-# Arena bot strategy: trade offers
+# Arena bot strategy
 
 Status: Draft
 
@@ -81,3 +81,24 @@ leftover credit worth 0.25, two rivals who each offer a room that fits, one for 
   10 credits (+27.5 points, not +20).
 - **Given** two open needs worth 30 and 20, and either room covers either need, **when** both offers wait, **then** the
   bot accepts the one for 10 credits first, and then the one for 40 (+27.5, then +10 points).
+
+- **Given** a deal that would leave the rival with more than 2 bookings today, **when** the offer arrives, **then** the
+  bot refuses: the arena would reject it, and an invalid action costs me a point.
+
+### 8. Bids
+- **Given** several quiet slots that fit a need, **when** the bot bids, **then** it picks one of them at random, so bots
+  that think alike do not all meet in the same room.
+- **Given** a main bid for every need of today that I may still book, **when** I have credits left, **then** the bot adds
+  small backup bids, each lower than every main bid. A third booking on one day is refused for free (R4).
+- **Given** a new match, **when** the first day starts, **then** the bot remembers nothing from the match before.
+
+### 9. Live matches
+Each extra is used only when `my_status` or `see_market` shows that the match has it.
+
+- **Given** a trading phase, **when** it starts, **then** the bot calls `guard()` before anything else.
+- **Given** a blackout, **when** the bot would send a message, **then** it sends nothing.
+- **Given** a need of today that is still open, **when** a house bot holds a booking that covers it, **then** the bot may
+  use its one theft on it. It never steals from a student: a guarded victim costs 15 points.
+- **Given** an alliance, **when** the last trading phase comes, **then** the bot betrays: 12 instead of 8 if the ally stays,
+  0 instead of -6 if the ally betrays.
+- **Given** an emergency meeting, **when** the bot votes, **then** it always names a student's player: a right vote is +10.
